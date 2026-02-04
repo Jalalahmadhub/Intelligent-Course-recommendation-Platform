@@ -1,0 +1,16 @@
+fastapi
+uvicorn
+sqlalchemy
+pydantic
+groq
+python-dotenv
+psycopg2-binary
+langchain
+langchain-groq
+langchain-community
+youtube-search-python
+youtube-search
+pytest
+passlib[bcrypt]
+python-jose[cryptography]
+python-multipart
