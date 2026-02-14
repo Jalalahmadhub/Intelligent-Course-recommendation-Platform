@@ -12,17 +12,33 @@ from backend.routers.auth import get_current_user
 from backend.models.sql_models import User, Roadmap
 
 app = FastAPI(title="Intelligent Course Recommendation Platform API")
-app.include_router(auth.router)
-print("DEBUG: Loading Backend Version 2.0 (With Manual Serialization)")
 
-# Add CORS middleware
+# CRITICAL: Add CORS middleware BEFORE routers
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],  # For development, allow all origins
+    allow_origins=[
+        "http://localhost:3000",
+        "http://127.0.0.1:3000",
+        "http://localhost:3001",
+        "http://127.0.0.1:3001"
+    ],
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+# Add routers AFTER CORS middleware
+app.include_router(auth.router)
+print("DEBUG: Loading Backend Version 2.0 (With Manual Serialization)")
+
+@app.on_event("startup")
+async def startup_event():
+    print("=" * 60)
+    print("🚀 Backend Server Starting...")
+    print(f"📍 API URL: http://localhost:8000")
+    print(f"📚 API Docs: http://localhost:8000/docs")
+    print(f"✅ CORS enabled for: http://localhost:3000")
+    print("=" * 60)
 
 agent = RoadmapAgent()
 
