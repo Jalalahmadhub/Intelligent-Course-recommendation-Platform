@@ -1,0 +1,260 @@
+@startuml class-diagram
+!theme plain
+skinparam classAttributeIconSize 0
+skinparam backgroundColor #FEFEFE
+
+title Intelligent Course Recommendation Platform - Class Diagram
+
+' ===== FRONTEND CLASSES =====
+package "Frontend (Next.js + TypeScript)" <<Frame>> {
+    class AuthContext {
+        -user: User | null
+        -isLoading: boolean
+        +login(email: string, password: string): Promise<void>
+        +logout(): void
+        +useAuth(): AuthContextType
+    }
+    
+    class API_Client {
+        +authAPI.register(data: RegisterRequest): Promise<User>
+        +authAPI.login(email, password): Promise<Token>
+        +authAPI.getCurrentUser(): Promise<User>
+        +roadmapAPI.create(data: RoadmapRequest): Promise<Roadmap>
+        +roadmapAPI.getUserProgress(): Promise<Roadmap>
+        +courseAPI.getAssessment(courseId): Promise<Assessment>
+        +courseAPI.submitAssessment(courseId, score): Promise<any>
+    }
+    
+    class DashboardPage {
+        -goal: string
+        -source: string
+        -roadmap: Roadmap | null
+        -loading: boolean
+        +handleCreateRoadmap(): Promise<void>
+        +loadUserProgress(): Promise<void>
+    }
+    
+    class CourseCard {
+        -course: Course
+        -showAssessment: boolean
+        +onComplete(): void
+    }
+    
+    class AssessmentModal {
+        -courseId: number
+        -assessment: Assessment | null
+        -currentQuestion: number
+        -answers: number[]
+        -score: number
+        +handleAnswer(optionIndex): void
+        +calculateResults(): Promise<void>
+    }
+    
+    class Navbar {
+        +handleLogout(): void
+    }
+}
+
+' ===== BACKEND CLASSES =====
+package "Backend (FastAPI + Python)" <<Frame>> {
+    class FastAPI_App <<Main>> {
+        +app: FastAPI
+        +router: APIRouter
+        +create_roadmap(request, db, current_user): Roadmap
+        +get_roadmap(roadmap_id, db, current_user): Roadmap
+        +get_user_progress(current_user, db): Roadmap
+        +get_assessment(course_id, db, current_user): Assessment
+        +submit_assessment(course_id, submission, db, current_user): dict
+    }
+    
+    class AuthRouter {
+        +register(user: UserCreate, db: Session): UserResponse
+        +login(form_data: OAuth2PasswordRequestForm, db: Session): Token
+        +read_users_me(current_user: User): UserResponse
+        +get_current_user(token: str, db: Session): User
+    }
+    
+    class Security {
+        +get_password_hash(password: str): str
+        +verify_password(plain_password: str, hashed_password: str): bool
+        +create_access_token(data: dict, expires_delta: timedelta): str
+    }
+    
+    class ProgressService {
+        -db: Session
+        +save_roadmap(topic: str, roadmap_data: dict, user_id: int): Roadmap
+        +submit_assessment(course_id: int, score: float): AssessmentAttempt
+    }
+}
+
+' ===== AI AGENT =====
+package "AI Layer (LangChain + Groq)" <<Frame>> {
+    class RoadmapAgent <<Agent>> {
+        -llm: ChatGroq
+        -yt_tool: YouTubeSearchTool
+        -roadmap_parser: JsonOutputParser
+        -assessment_parser: JsonOutputParser
+        +validate_query(user_input: str): dict
+        +generate_roadmap(user_goal: str, source: str): dict
+        +generate_assessment(course_title: str, course_description: str): dict
+    }
+    
+    class ChatGroq <<LLM>> {
+        -temperature: float = 0.7
+        -model_name: string = "llama-3.3-70b-versatile"
+        -groq_api_key: str
+        +invoke(prompt: dict): Response
+    }
+    
+    class YouTubeSearchTool {
+        +run(query: str): str
+    }
+}
+
+' ===== DATABASE MODELS =====
+package "Database (SQLAlchemy ORM)" <<Database>> {
+    class User <<Entity>> {
+        +id: int <<PK>>
+        +full_name: str
+        +email: str <<unique>>
+        +hashed_password: str
+        +created_at: str
+        ..
+        +roadmaps: List<Roadmap>
+    }
+    
+    class Roadmap <<Entity>> {
+        +id: int <<PK>>
+        +user_id: int <<FK>>
+        +topic: str
+        +target_role: str
+        +difficulty: str
+        ..
+        +user: User
+        +courses: List<Course>
+    }
+    
+    class Course <<Entity>> {
+        +id: int <<PK>>
+        +roadmap_id: int <<FK>>
+        +title: str
+        +description: str
+        +youtube_url: str
+        +order: int
+        +is_locked: bool
+        +is_completed: bool
+        ..
+        +roadmap: Roadmap
+        +assessments: List<AssessmentAttempt>
+    }
+    
+    class AssessmentAttempt <<Entity>> {
+        +id: int <<PK>>
+        +course_id: int <<FK>>
+        +score: float
+        +passed: bool
+        +timestamp: str
+        ..
+        +course: Course
+    }
+}
+
+' ===== PYDANTIC MODELS =====
+package "Pydantic Models (Validation)" <<Frame>> {
+    class UserCreate <<DTO>> {
+        +full_name: str
+        +email: EmailStr
+        +password: str
+    }
+    
+    class GoalRequest <<DTO>> {
+        +goal: str
+        +source: str = "youtube"
+    }
+    
+    class RoadmapModel <<Model>> {
+        +topic: str
+        +target_role: str
+        +difficulty: str
+        +steps: List<CourseStep>
+    }
+    
+    class CourseStep <<Model>> {
+        +title: str
+        +description: str
+        +youtube_url: Optional<str>
+        +order: int
+        +is_locked: bool
+    }
+    
+    class AssessmentModel <<Model>> {
+        +questions: List<Question>
+    }
+    
+    class Question <<Model>> {
+        +question: str
+        +options: List<str>
+        +correct_answer: int
+        +explanation: str
+    }
+}
+
+' ===== RELATIONSHIPS =====
+
+' Frontend relationships
+AuthContext ..> API_Client : uses
+DashboardPage ..> API_Client : uses
+DashboardPage *-- CourseCard : renders
+CourseCard o-- AssessmentModal : opens
+Navbar ..> AuthContext : uses
+
+' Backend relationships
+FastAPI_App o-- AuthRouter : includes
+FastAPI_App ..> ProgressService : uses
+FastAPI_App ..> RoadmapAgent : uses
+AuthRouter ..> Security : uses
+ProgressService ..> User : creates/updates
+ProgressService ..> Roadmap : creates/updates
+ProgressService ..> Course : creates/updates
+ProgressService ..> AssessmentAttempt : creates
+
+' AI relationships
+RoadmapAgent o-- ChatGroq : uses
+RoadmapAgent o-- YouTubeSearchTool : uses
+RoadmapAgent ..> RoadmapModel : generates
+RoadmapAgent ..> AssessmentModel : generates
+
+' Database relationships
+User "1" --> "0..*" Roadmap : owns >
+Roadmap "1" --> "3..5" Course : contains >
+Course "1" --> "0..*" AssessmentAttempt : has >
+
+' Cross-layer relationships
+API_Client ..> FastAPI_App : REST API
+FastAPI_App ..> User : queries
+FastAPI_App ..> Roadmap : queries
+FastAPI_App ..> Course : queries
+
+note right of RoadmapAgent
+  **AI Engine**
+  - Uses LLaMA 3.3-70B
+  - Validates educational queries
+  - Generates roadmaps & assessments
+  - Parallel link fetching
+end note
+
+note bottom of User
+  **Authentication**
+  - bcrypt password hashing
+  - JWT token-based auth
+  - 72-byte password limit handled
+end note
+
+note bottom of Course
+  **Progress System**
+  - Sequential unlocking
+  - First course unlocked by default
+  - Passing score: 70%
+end note
+
+@enduml

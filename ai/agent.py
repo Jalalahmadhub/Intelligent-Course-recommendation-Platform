@@ -54,32 +54,119 @@ class RoadmapAgent:
                 "message": "I'm here to help you learn new skills! Please tell me what you'd like to learn or master. For example: 'I want to learn Python' or 'Teach me web development'."
             }
 
-    def generate_roadmap(self, user_goal: str):
+    def generate_roadmap(self, user_goal: str, source: str = "youtube"):
         prompt = ChatPromptTemplate.from_messages([
             ("system", "You are an expert learning consultant. Create a detailed, sequential learning roadmap for the given goal. "
                        "Break it down into 3-5 logical courses. Each course must have a clear title and description. "
-                       "Provide the output in JSON format matching the schema provided.\n{format_instructions}"),
+                       f"Generate course recommendations optimized for {source.upper()} platform. "
+                       "IMPORTANT: You must return a JSON object with this EXACT structure:\n"
+                       "{{\n"
+                       '  "topic": "the main topic",\n'
+                       '  "target_role": "the target role or skill level",\n'
+                       '  "difficulty": "beginner/intermediate/advanced",\n'
+                       '  "steps": [\n'
+                       '    {{\n'
+                       '      "title": "Course Title",\n'
+                       '      "description": "Course description",\n'
+                       '      "order": 1\n'
+                       '    }}\n'
+                       "  ]\n"
+                       "}}\n"
+                       "Do NOT use keys like 'courses' or 'learning_roadmap'. Use 'steps' exactly as shown."),
             ("user", "Goal: {goal}")
         ])
 
         chain = prompt | self.llm | self.roadmap_parser
         
-        roadmap_data = chain.invoke({
-            "goal": user_goal,
-            "format_instructions": self.roadmap_parser.get_format_instructions()
-        })
+        try:
+            roadmap_data = chain.invoke({
+                "goal": user_goal,
+                "format_instructions": self.roadmap_parser.get_format_instructions()
+            })
+            print(f"DEBUG: Generated roadmap data keys: {roadmap_data.keys()}")
+        except Exception as e:
+            print(f"ERROR: Failed to generate roadmap: {e}")
+            raise
         
-        # Parallel enrichment with YouTube links
+        # Normalize different possible key names to 'steps'
+        if 'steps' not in roadmap_data:
+            # Try to find the courses under different keys
+            if 'courses' in roadmap_data:
+                print("DEBUG: Found 'courses' key, converting to 'steps'")
+                roadmap_data['steps'] = roadmap_data.pop('courses')
+            elif 'learning_roadmap' in roadmap_data:
+                print("DEBUG: Found 'learning_roadmap' key, converting to 'steps'")
+                roadmap_data['steps'] = roadmap_data.pop('learning_roadmap')
+            else:
+                print(f"ERROR: No valid courses key in roadmap_data. Keys present: {roadmap_data.keys()}")
+                raise ValueError(f"Invalid roadmap format - missing courses data. Got: {roadmap_data.keys()}")
+        
+        # Ensure each step has required fields and proper order
+        for idx, step in enumerate(roadmap_data['steps']):
+            if 'order' not in step:
+                step['order'] = idx + 1
+            if 'title' not in step:
+                raise ValueError(f"Step {idx} missing 'title' field")
+            if 'description' not in step:
+                raise ValueError(f"Step {idx} missing 'description' field")
+        
+        # Ensure top-level fields exist
+        if 'topic' not in roadmap_data:
+            roadmap_data['topic'] = user_goal
+        if 'target_role' not in roadmap_data:
+            roadmap_data['target_role'] = "Learner"
+        if 'difficulty' not in roadmap_data:
+            roadmap_data['difficulty'] = "intermediate"
+        
+        print(f"DEBUG: Normalized roadmap with {len(roadmap_data['steps'])} steps")
+        
+        # Parallel enrichment with course links based on source
         from concurrent.futures import ThreadPoolExecutor
         
         def fetch_link(step):
             try:
-                search_query = f"{step['title']} full course"
-                links = self.yt_tool.run(f"{search_query}, 1")
-                if "http" in links:
-                    step['youtube_url'] = links.strip("[]' ")
+                source_lower = source.lower()
+                
+                if source_lower == "youtube":
+                    # Use YouTube search tool
+                    search_query = f"{step['title']} full course"
+                    links = self.yt_tool.run(f"{search_query}, 1")
+                    if "http" in links:
+                        step['youtube_url'] = links.strip("[]' ")
+                    else:
+                        step['youtube_url'] = None
+                        
+                elif source_lower == "udemy":
+                    # Generate Udemy search URL
+                    search_term = step['title'].replace(' ', '-').lower()
+                    step['youtube_url'] = f"https://www.udemy.com/courses/search/?q={search_term}"
+                    
+                elif source_lower == "coursera":
+                    # Generate Coursera search URL
+                    search_term = step['title'].replace(' ', '%20')
+                    step['youtube_url'] = f"https://www.coursera.org/search?query={search_term}"
+                    
+                elif source_lower == "edx":
+                    # Generate edX search URL
+                    search_term = step['title'].replace(' ', '%20')
+                    step['youtube_url'] = f"https://www.edx.org/search?q={search_term}"
+                    
+                elif source_lower == "freecodecamp":
+                    # Generate freeCodeCamp YouTube search (they have many courses)
+                    search_term = step['title'].replace(' ', '+')
+                    step['youtube_url'] = f"https://www.youtube.com/results?search_query=freecodecamp+{search_term}"
+                    
+                else:
+                    # Default to YouTube search
+                    search_query = f"{step['title']} full course"
+                    links = self.yt_tool.run(f"{search_query}, 1")
+                    if "http" in links:
+                        step['youtube_url'] = links.strip("[]' ")
+                    else:
+                        step['youtube_url'] = None
+                        
             except Exception as e:
-                print(f"Error fetching YT link for {step['title']}: {e}")
+                print(f"Error fetching link for {step['title']} from {source}: {e}")
                 step['youtube_url'] = None
 
         with ThreadPoolExecutor(max_workers=5) as executor:

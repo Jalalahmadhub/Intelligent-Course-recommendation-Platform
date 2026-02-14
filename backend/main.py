@@ -44,6 +44,7 @@ agent = RoadmapAgent()
 
 class GoalRequest(BaseModel):
     goal: str
+    source: str = "youtube"  # Options: youtube, udemy, coursera, edx, freecodecamp
 
 class AssessmentSubmit(BaseModel):
     score: float
@@ -73,7 +74,7 @@ def serialize_roadmap(db_roadmap):
 def create_roadmap(request: GoalRequest, db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
     start_time = time.time()
     try:
-        print(f"DEBUG: Starting roadmap generation for goal: {request.goal}, User: {current_user.email}")
+        print(f"DEBUG: Starting roadmap generation for goal: {request.goal}, Source: {request.source}, User: {current_user.email}")
         
         # Validate if the query is course-related
         validation = agent.validate_query(request.goal)
@@ -81,7 +82,7 @@ def create_roadmap(request: GoalRequest, db: Session = Depends(get_db), current_
             print(f"DEBUG: Query rejected as non-educational: {request.goal}")
             raise HTTPException(status_code=400, detail=validation["message"])
         
-        roadmap_data = agent.generate_roadmap(request.goal)
+        roadmap_data = agent.generate_roadmap(request.goal, source=request.source)
         print(f"DEBUG: Agent finished in {time.time() - start_time:.2f}s")
         
         progress_service = ProgressService(db)

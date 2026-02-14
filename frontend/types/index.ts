@@ -41,6 +41,7 @@ export interface Roadmap {
 
 export interface RoadmapRequest {
   goal: string;
+  source?: string; // youtube, udemy, coursera, edx, freecodecamp
 }
 
 // Assessment Types

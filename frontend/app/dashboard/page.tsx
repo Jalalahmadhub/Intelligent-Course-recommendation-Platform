@@ -11,6 +11,7 @@ export default function DashboardPage() {
   const { user, isLoading } = useAuth();
   const router = useRouter();
   const [goal, setGoal] = useState('');
+  const [source, setSource] = useState('youtube');
   const [roadmap, setRoadmap] = useState<Roadmap | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
@@ -47,7 +48,7 @@ export default function DashboardPage() {
     setLoading(true);
 
     try {
-      const newRoadmap = await roadmapAPI.create({ goal });
+      const newRoadmap = await roadmapAPI.create({ goal, source });
       setRoadmap(newRoadmap);
       setGoal('');
     } catch (err: unknown) {
@@ -106,23 +107,42 @@ export default function DashboardPage() {
               </div>
             )}
 
-            <form onSubmit={handleCreateRoadmap} className="flex gap-4">
+            <form onSubmit={handleCreateRoadmap} className="space-y-4">
               <input
                 type="text"
                 value={goal}
                 onChange={(e) => setGoal(e.target.value)}
                 placeholder="e.g., I want to learn Python programming"
-                className="flex-1 px-6 py-4 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent text-lg"
+                className="w-full px-6 py-4 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent text-lg"
                 required
                 disabled={loading}
               />
+              
+              <div className="flex items-center gap-4">
+                <label className="text-gray-700 font-medium">
+                  📚 Choose Learning Platform:
+                </label>
+                <select
+                  value={source}
+                  onChange={(e) => setSource(e.target.value)}
+                  className="flex-1 px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent text-base"
+                  disabled={loading}
+                >
+                  <option value="youtube">📺 YouTube</option>
+                  <option value="udemy">🎓 Udemy</option>
+                  <option value="coursera">📚 Coursera</option>
+                  <option value="edx">🏫 edX</option>
+                  <option value="freecodecamp">💻 freeCodeCamp</option>
+                </select>
+              </div>
+              
               <button
                 type="submit"
                 disabled={loading}
-                className="bg-gradient-to-r from-blue-600 to-purple-600 text-white px-8 py-4 rounded-lg font-semibold hover:from-blue-700 hover:to-purple-700 transition disabled:opacity-50 disabled:cursor-not-allowed"
+                className="w-full bg-gradient-to-r from-blue-600 to-purple-600 text-white px-8 py-4 rounded-lg font-semibold hover:from-blue-700 hover:to-purple-700 transition disabled:opacity-50 disabled:cursor-not-allowed"
               >
                 {loading ? (
-                  <span className="flex items-center gap-2">
+                  <span className="flex items-center justify-center gap-2">
                     <div className="animate-spin rounded-full h-5 w-5 border-b-2 border-white"></div>
                     Generating...
                   </span>

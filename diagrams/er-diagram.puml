@@ -1,0 +1,265 @@
+@startuml er-diagram
+!theme plain
+skinparam linetype ortho
+
+' Entity Definitions with Attributes
+entity "users" as users {
+    * **id** : SERIAL <<PK>>
+    --
+    * full_name : VARCHAR(255)
+    * email : VARCHAR(255) <<UNIQUE>>
+    * hashed_password : VARCHAR(255)
+    * created_at : TIMESTAMP
+    --
+    Indexes:
+    - PRIMARY KEY (id)
+    - UNIQUE INDEX (email)
+}
+
+entity "roadmaps" as roadmaps {
+    * **id** : SERIAL <<PK>>
+    --
+    * user_id : INTEGER <<FK>>
+    * topic : VARCHAR(255)
+    * target_role : VARCHAR(255)
+    * difficulty : VARCHAR(50)
+    * created_at : TIMESTAMP
+    --
+    Indexes:
+    - PRIMARY KEY (id)
+    - FOREIGN KEY (user_id)
+    - INDEX (user_id)
+}
+
+entity "courses" as courses {
+    * **id** : SERIAL <<PK>>
+    --
+    * roadmap_id : INTEGER <<FK>>
+    * title : VARCHAR(500)
+    * description : TEXT
+    * youtube_url : TEXT
+    * order : INTEGER
+    * is_locked : BOOLEAN
+    * is_completed : BOOLEAN
+    --
+    Indexes:
+    - PRIMARY KEY (id)
+    - FOREIGN KEY (roadmap_id)
+    - INDEX (roadmap_id, order)
+    - INDEX (is_locked, is_completed)
+}
+
+entity "assessment_attempts" as attempts {
+    * **id** : SERIAL <<PK>>
+    --
+    * course_id : INTEGER <<FK>>
+    * score : INTEGER
+    * passed : BOOLEAN
+    * timestamp : TIMESTAMP
+    --
+    Indexes:
+    - PRIMARY KEY (id)
+    - FOREIGN KEY (course_id)
+    - INDEX (course_id, timestamp)
+}
+
+' Relationships
+users ||--o{ roadmaps : "owns"
+roadmaps ||--o{ courses : "contains\n(3-5 courses)"
+courses ||--o{ attempts : "has attempts"
+
+' Relationship Cardinalities
+note on link
+    **1:N Relationship**
+    - One user can have multiple roadmaps
+    - user_id in roadmaps references users.id
+    - ON DELETE CASCADE
+end note
+
+note on link
+    **1:N Relationship**
+    - One roadmap contains 3-5 courses
+    - roadmap_id in courses references roadmaps.id
+    - ON DELETE CASCADE
+    - Ordered by 'order' field
+end note
+
+note on link
+    **1:N Relationship**
+    - One course can have multiple attempts
+    - course_id references courses.id
+    - ON DELETE CASCADE
+    - Tracks all attempts (pass and fail)
+end note
+
+' Database Constraints
+note right of users
+    **Constraints:**
+    - Email must be unique
+    - Password must be hashed (bcrypt)
+    - Max password length: 72 bytes
+    
+    **Validation:**
+    - Email format validation
+    - Password strength requirements
+    
+    **Sample Data:**
+    {
+      "full_name": "John Doe",
+      "email": "john@example.com",
+      "hashed_password": "$2b$12$..."
+    }
+end note
+
+note right of roadmaps
+    **Constraints:**
+    - user_id must exist in users
+    - difficulty: beginner|intermediate|advanced
+    
+    **Business Rules:**
+    - One active roadmap per user
+    - Archived roadmaps stored
+    
+    **Sample Data:**
+    {
+      "topic": "Full Stack Web Development",
+      "target_role": "Full Stack Developer",
+      "difficulty": "intermediate"
+    }
+end note
+
+note right of courses
+    **Constraints:**
+    - roadmap_id must exist in roadmaps
+    - order must be sequential (1, 2, 3...)
+    - youtube_url can support multiple platforms
+    
+    **Business Rules:**
+    - First course: is_locked = FALSE
+    - Other courses: is_locked = TRUE
+    - is_completed = FALSE initially
+    
+    **Unlocking Logic:**
+    - Previous course must be completed
+    - Previous assessment must be passed (>=70%)
+    
+    **Sample Data:**
+    {
+      "title": "Introduction to Python",
+      "description": "Learn Python basics...",
+      "youtube_url": "https://youtube.com/...",
+      "order": 1,
+      "is_locked": false,
+      "is_completed": false
+    }
+end note
+
+note right of attempts
+    **Constraints:**
+    - course_id must exist in courses
+    - score: 0-100 (integer)
+    - passed: TRUE if score >= 70
+    
+    **Business Rules:**
+    - All attempts recorded (history)
+    - Only passed attempts unlock next course
+    - Unlimited retries allowed
+    
+    **Sample Data:**
+    {
+      "course_id": 1,
+      "score": 80,
+      "passed": true,
+      "timestamp": "2024-01-15 14:30:00"
+    }
+end note
+
+' Database Normalization
+note bottom
+    **Database Normalization: Third Normal Form (3NF)**
+    
+    **1NF (First Normal Form):**
+    ✓ All attributes contain atomic values
+    ✓ No repeating groups
+    ✓ Each column has unique name
+    
+    **2NF (Second Normal Form):**
+    ✓ Satisfies 1NF
+    ✓ No partial dependencies
+    ✓ All non-key attributes fully depend on primary key
+    
+    **3NF (Third Normal Form):**
+    ✓ Satisfies 2NF
+    ✓ No transitive dependencies
+    ✓ All attributes depend only on primary key
+    
+    **Referential Integrity:**
+    - All foreign keys enforced
+    - CASCADE on delete
+    - Prevents orphaned records
+end note
+
+' Common Queries
+note top
+    **Common SQL Queries:**
+    
+    **1. Get User's Active Roadmap with Courses:**
+    ```sql
+    SELECT r.*, c.*
+    FROM roadmaps r
+    LEFT JOIN courses c ON c.roadmap_id = r.id
+    WHERE r.user_id = $1
+    ORDER BY c.order;
+    ```
+    
+    **2. Get Next Unlockable Course:**
+    ```sql
+    SELECT * FROM courses
+    WHERE roadmap_id = $1
+      AND "order" = (SELECT "order" + 1 FROM courses WHERE id = $2)
+    LIMIT 1;
+    ```
+    
+    **3. Check Assessment Pass:**
+    ```sql
+    SELECT * FROM assessment_attempts
+    WHERE course_id = $1
+      AND passed = TRUE
+    ORDER BY timestamp DESC
+    LIMIT 1;
+    ```
+    
+    **4. Get User Progress:**
+    ```sql
+    SELECT 
+      r.topic,
+      COUNT(c.id) as total_courses,
+      SUM(CASE WHEN c.is_completed THEN 1 ELSE 0 END) as completed,
+      ROUND(SUM(CASE WHEN c.is_completed THEN 1 ELSE 0 END)::NUMERIC / COUNT(c.id) * 100, 2) as progress
+    FROM roadmaps r
+    JOIN courses c ON c.roadmap_id = r.id
+    WHERE r.user_id = $1
+    GROUP BY r.id;
+    ```
+end note
+
+legend right
+    **Entity Relationship Diagram**
+    
+    **Tables:** 4
+    - users (authentication)
+    - roadmaps (learning paths)
+    - courses (educational content)
+    - assessment_attempts (progress tracking)
+    
+    **Relationships:**
+    - users → roadmaps (1:N)
+    - roadmaps → courses (1:3-5)
+    - courses → attempts (1:N)
+    
+    **Database:** PostgreSQL 15
+    **ORM:** SQLAlchemy 2.0
+    **Migrations:** Alembic (future)
+endlegend
+
+@enduml
