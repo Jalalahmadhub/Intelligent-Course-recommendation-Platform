@@ -8,7 +8,12 @@ class ProgressService:
 
     def save_roadmap(self, topic: str, roadmap_data: dict, user_id: int):
         # Create Roadmap record
-        new_roadmap = Roadmap(topic=topic, user_id=user_id)
+        new_roadmap = Roadmap(
+            topic=topic, 
+            user_id=user_id,
+            target_role=roadmap_data.get('target_role'),
+            difficulty=roadmap_data.get('difficulty')
+        )
         self.db.add(new_roadmap)
         self.db.flush() # Get the ID
 

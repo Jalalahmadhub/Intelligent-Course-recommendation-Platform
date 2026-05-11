@@ -3,7 +3,7 @@ from fastapi import FastAPI, Depends, HTTPException
 from sqlalchemy.orm import Session
 from backend.database import get_db
 from backend.services.progress import ProgressService
-from ai.agent import RoadmapAgent
+from backend.ai.agent import RoadmapAgent
 from pydantic import BaseModel
 from typing import List
 from fastapi.middleware.cors import CORSMiddleware
@@ -44,7 +44,7 @@ agent = RoadmapAgent()
 
 class GoalRequest(BaseModel):
     goal: str
-    source: str = "youtube"  # Options: youtube, udemy, coursera, edx, freecodecamp
+    source: str = "youtube"  # Options: youtube, udemy, coursera, edx, freecodecamp, dataset
 
 class AssessmentSubmit(BaseModel):
     score: float
@@ -57,6 +57,8 @@ def serialize_roadmap(db_roadmap):
     return {
         "id": db_roadmap.id,
         "topic": db_roadmap.topic,
+        "target_role": db_roadmap.target_role,
+        "difficulty": db_roadmap.difficulty,
         "courses": [
             {
                 "id": c.id,
@@ -120,11 +122,15 @@ def get_user_progress(current_user: User = Depends(get_current_user), db: Sessio
     return {"roadmap": serialize_roadmap(roadmap)}
 
 @app.get("/course/{course_id}/assessment")
-def get_assessment(course_id: int, db: Session = Depends(get_db)):
+def get_assessment(course_id: int, db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
     from backend.models.sql_models import Course
     course = db.query(Course).filter(Course.id == course_id).first()
     if not course:
         raise HTTPException(status_code=404, detail="Course not found")
+    
+    # Verify ownership
+    if course.roadmap.user_id != current_user.id:
+        raise HTTPException(status_code=403, detail="Not authorized to access this course")
     
     if course.is_locked:
         raise HTTPException(status_code=403, detail="Course is locked")
@@ -133,7 +139,16 @@ def get_assessment(course_id: int, db: Session = Depends(get_db)):
     return assessment
 
 @app.post("/course/{course_id}/submit")
-def submit_test(course_id: int, request: AssessmentSubmit, db: Session = Depends(get_db)):
+def submit_test(course_id: int, request: AssessmentSubmit, db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
+    from backend.models.sql_models import Course
+    course = db.query(Course).filter(Course.id == course_id).first()
+    if not course:
+        raise HTTPException(status_code=404, detail="Course not found")
+    
+    # Verify ownership
+    if course.roadmap.user_id != current_user.id:
+        raise HTTPException(status_code=403, detail="Not authorized to submit for this course")
+
     progress_service = ProgressService(db)
     attempt = progress_service.submit_assessment(course_id, request.score)
     # Manually serialize attempt
