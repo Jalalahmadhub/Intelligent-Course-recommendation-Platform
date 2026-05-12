@@ -3,7 +3,7 @@ from fastapi import FastAPI, Depends, HTTPException
 from sqlalchemy.orm import Session
 from backend.database import get_db
 from backend.services.progress import ProgressService
-from backend.ai.agent import RoadmapAgent
+from backend.ai.agent import RoadmapAgent, DatasetNoMatchError
 from pydantic import BaseModel
 from typing import List
 from fastapi.middleware.cors import CORSMiddleware
@@ -95,6 +95,8 @@ def create_roadmap(request: GoalRequest, db: Session = Depends(get_db), current_
         
         print(f"DEBUG: Returning response in {time.time() - start_time:.2f}s total")
         return response_data
+    except DatasetNoMatchError as e:
+        raise HTTPException(status_code=400, detail=str(e))
     except HTTPException:
         raise
     except Exception as e:
